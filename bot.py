@@ -8,6 +8,7 @@ CANAL_ALVO = 'https://t.me/+2xPnsBucJ4phMWJh'
 sinais = []
 entrada_ativa = None
 estrategia_atual = None
+estrategia_nome = None
 
 client = TelegramClient('bacbo_analise', API_ID, API_HASH)
 
@@ -46,13 +47,16 @@ def detectar_cor(mensagem):
 
 def detectar_estrategia(mensagem):
     msg = limpar_texto(mensagem.upper())
-    if 'PPP' in msg or 'BBB' in msg:
-        return 'Estratégia 1'
+    
+    if 'PPP' in msg:
+        return ('Estratégia 1 = PPP ou BBB', 'PPP')
+    if 'BBB' in msg:
+        return ('Estratégia 1 = PPP ou BBB', 'BBB')
     if 'PBPB' in msg or 'BPBP' in msg:
-        return 'Estratégia 2'
+        return ('Estratégia 2 = PBPB ou BPBP', 'PBPB')
     if 'PPBB' in msg or 'BBPP' in msg:
-        return 'Estratégia 3'
-    return None
+        return ('Estratégia 3 = PPBB ou BBPP', 'PPBB')
+    return (None, None)
 
 def get_descricao(protecao):
     descricoes = {0: "(entrada normal)", 1: "(proteção 1)", 2: "(proteção 2)", 3: "(proteção 3)"}
@@ -70,12 +74,20 @@ async def enviar_stats():
     empates = sum(1 for s in sinais if s['resultado'] == 'EMPATE')
     reds = sum(1 for s in sinais if s['resultado'] == 'RED')
     
-    texto += f"Total: {total} | ✅ {greens} | 🟠 {empates} | ❌ {reds}\n\n"
+    texto += f"Total: {total} | ✅ {greens} | 🟠 {empates} | ❌ {reds}\n"
+    texto += f"P0: {sum(1 for s in sinais if s['protecao'] == 0)} | "
+    texto += f"P1: {sum(1 for s in sinais if s['protecao'] == 1)} | "
+    texto += f"P2: {sum(1 for s in sinais if s['protecao'] == 2)} | "
+    texto += f"P3: {sum(1 for s in sinais if s['protecao'] == 3)}\n\n"
     
-    for est in ['Estratégia 1 = PPP ou BBB', 'Estratégia 2 = PBPB ou BPBP', 'Estratégia 3 = PPBB ou BBPP']:
+    estrategias = ['Estratégia 1 = PPP ou BBB', 'Estratégia 2 = PBPB ou BPBP', 'Estratégia 3 = PPBB ou BBPP']
+    
+    for est in estrategias:
         sinais_est = [s for s in sinais if s.get('estrategia') == est]
         if not sinais_est:
             continue
+        
+        nome = sinais_est[0].get('estrategia_nome', est)
         
         verdes = sum(1 for s in sinais_est if s['resultado'] == 'GREEN')
         empates_s = sum(1 for s in sinais_est if s['resultado'] == 'EMPATE')
@@ -91,28 +103,29 @@ async def enviar_stats():
         
         texto += f"━━━ {est} ━━━\n"
         texto += f"✅ {verdes} | 🟠 {empates_s} | ❌ {losses}\n"
-        texto += f"🔵 Azul: {azul} | 🔴 Vermelho: {vermelho}\n"
+        texto += f"🔵: {azul} | 🔴: {vermelho}\n"
         texto += f"P0:{p0} P1:{p1} P2:{p2} P3:{p3}\n\n"
     
     await client.send_message('me', texto)
 
 @client.on(events.NewMessage(chats=CANAL_ALVO))
 async def handler(event):
-    global entrada_ativa, estrategia_atual
+    global entrada_ativa, estrategia_atual, estrategia_nome
     
     msg = event.message.text or ""
     hora = event.message.date
     tipo = detectar_tipo(msg)
     cor = detectar_cor(msg)
-    estrategia = detectar_estrategia(msg)
+    estrategia, nome = detectar_estrategia(msg)
     
     print(f"[{hora.strftime('%H:%M')}] {msg[:30]}... | {tipo}")
     
-    if estrategia and estrategia != estrategia_atual:
+    if estrategia:
         estrategia_atual = estrategia
+        estrategia_nome = nome
     
     if tipo == 'ENTRADA':
-        entrada_ativa = {'hora': hora, 'cor': cor if cor else '❓', 'protecao': 0, 'resultado': None, 'estrategia': estrategia_atual, 'hora': hora}
+        entrada_ativa = {'hora': hora, 'cor': cor if cor else '❓', 'protecao': 0, 'resultado': None, 'estrategia': estrategia_atual, 'estrategia_nome': estrategia_nome, 'hora': hora}
         await client.send_message('me', f"📥 ENTRADA: {entrada_ativa['cor']}")
     
     elif tipo == 'PROTEÇÃO 1':
@@ -136,6 +149,7 @@ async def handler(event):
             desc = get_descricao(protecao)
             entrada_ativa['resultado'] = 'GREEN'
             entrada_ativa['estrategia'] = estrategia_atual
+            entrada_ativa['estrategia_nome'] = estrategia_nome
             sinais.append(entrada_ativa)
             await client.send_message('me', f"✅ GREEN {entrada_ativa['cor']} na P{protecao}! {desc}")
             entrada_ativa = None
@@ -146,6 +160,7 @@ async def handler(event):
             desc = get_descricao(protecao)
             entrada_ativa['resultado'] = 'EMPATE'
             entrada_ativa['estrategia'] = estrategia_atual
+            entrada_ativa['estrategia_nome'] = estrategia_nome
             sinais.append(entrada_ativa)
             await client.send_message('me', f"🟠 EMPATE {entrada_ativa['cor']} na P{protecao}! {desc}")
             entrada_ativa = None
@@ -154,6 +169,7 @@ async def handler(event):
         if entrada_ativa and entrada_ativa['resultado'] is None:
             entrada_ativa['resultado'] = 'RED'
             entrada_ativa['estrategia'] = estrategia_atual
+            entrada_ativa['estrategia_nome'] = estrategia_nome
             sinais.append(entrada_ativa)
             await client.send_message('me', f"❌ LOSS {entrada_ativa['cor']} depois da P3")
             entrada_ativa = None
