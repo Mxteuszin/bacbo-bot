@@ -1,0 +1,10 @@
+{
+  "name": "bacbo-bot",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "python bot.py"
+  },
+  "dependencies": {
+    "python": "3.11"
+  }
+}
